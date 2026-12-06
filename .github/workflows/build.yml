@@ -1,0 +1,70 @@
+name: Сборка для Mac и Windows
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter test
+      - run: flutter build macos --release
+      - name: Упаковать .app
+        run: |
+          cd build/macos/Build/Products/Release
+          ditto -c -k --sequesterRsrc --keepParent Neon.app "$GITHUB_WORKSPACE/Neon-macOS.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: Neon-macOS.zip
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --release
+      - name: Упаковать
+        shell: pwsh
+        run: Compress-Archive -Path build/windows/x64/runner/Release/* -DestinationPath Neon-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Neon-Windows.zip
+
+  # Готовые архивы кладутся в ветку builds, откуда их забирает Claude.
+  publish:
+    needs: [macos, windows]
+    if: always() && (needs.macos.result == 'success' || needs.windows.result == 'success')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Обновить ветку builds
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir out && cd out
+          git init -q -b builds
+          find ../artifacts -name '*.zip' -exec cp {} . \;
+          echo "Сборка из коммита ${GITHUB_SHA} ($(date -u +%F' '%H:%M) UTC)" > BUILD.txt
+          echo "macOS: ${{ needs.macos.result }}, Windows: ${{ needs.windows.result }}" >> BUILD.txt
+          git add .
+          git -c user.name="github-actions" -c user.email="actions@github.com" commit -q -m "Сборка ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" builds
