@@ -1,0 +1,2 @@
+Сборка из коммита c0471f362b236b4bf7bcec41c7ce1ff1f767a0db (2026-12-07 01:17 UTC)
+macOS: success, Windows: success
